@@ -1,0 +1,112 @@
+{
+  "Uuid": "48863ecf-f9c5-44ea-8f86-ec312a8c0be4",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "HVAC Parameters",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "# -*- coding: utf-8 -*-\r\nimport clr\r\nimport re\r\n\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import (\r\n    FilteredElementCollector,\r\n    ViewSheet,\r\n    StorageType\r\n)\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\ndef set_param(elem, name, value):\r\n    param = elem.LookupParameter(name)\r\n    if not param or param.IsReadOnly:\r\n        print(f\"Skipped '{name}' on sheet {elem.SheetNumber}\")\r\n        return\r\n    try:\r\n        if param.StorageType == StorageType.String:\r\n            param.Set(str(value))\r\n        elif param.StorageType == StorageType.Integer:\r\n            param.Set(int(value))\r\n        elif param.StorageType == StorageType.Double:\r\n            param.Set(float(value))\r\n        else:\r\n            param.Set(value)\r\n    except Exception as ex:\r\n        print(f\"Error setting '{name}'='{value}' on sheet {elem.SheetNumber}: {ex}\")\r\n\r\nCONS1_VALUE = \"BG-0002-0300-CN-UMC-M\"\r\nVAR2_PATTERNS = [\r\n    (r\"\\b(GROUND|GR|GF)\\b\",                   \"01\"),\r\n    (r\"\\b(UNDERGROUND|UNDER GROUND|UNG|UG)\\b\", \"00\"),\r\n    (r\"\\b(1ST|FIRST|FI|FF)\\b\",                \"02\"),\r\n    (r\"\\b(SECOND|2ND)\\b\",                     \"03\"),\r\n    (r\"\\b(ROOF|RF|LANDSIDE ROOF|LANDSIDE)\\b\", \"04\"),\r\n    (r\"\\b(TOP ROOF|TOR|TR|TOF)\\b\",            \"05\"),\r\n]\r\nVAR5_KEYWORD = re.compile(r\"\\b(ROOM|BUILDING|CLOSET)\\b\", re.IGNORECASE)\r\nVAR3_REGEX = re.compile(r'''\r\n    [\\s\"'`\\(\\)\r\n\r\n\\[\\]\r\n\r\n\\{\\}\\-_:;,.]*\r\n    (?:PART|COPY)\r\n    [\\s\"'`\\(\\)\r\n\r\n\\[\\]\r\n\r\n\\{\\}\\-_:;,.]*\r\n    0*\r\n    (\\d+)\r\n''', re.IGNORECASE | re.VERBOSE)\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\nsheets = FilteredElementCollector(doc) \\\r\n    .OfClass(ViewSheet) \\\r\n    .WhereElementIsNotElementType() \\\r\n    .ToElements()\r\n\r\nprint(f\"Updating {len(sheets)} sheets…\")\r\n\r\nroom_counter = 0\r\n\r\nfor sheet in sheets:\r\n    name_param = sheet.LookupParameter(\"Sheet Name\")\r\n    name = (\r\n        name_param.AsString().upper()\r\n        if name_param\r\n        else sheet.SheetName.upper()\r\n    ).strip()\r\n    print(f\"{sheet.SheetNumber}: '{name}'\")\r\n\r\n    set_param(sheet, \"Cons 1\", CONS1_VALUE)\r\n\r\n    if \"MMX\" in name:\r\n        set_param(sheet, \"Var 1\", \"MD\")\r\n\r\n    var2 = \"00\"\r\n    for pattern, code in VAR2_PATTERNS:\r\n        if re.search(pattern, name):\r\n            var2 = code\r\n            break\r\n    set_param(sheet, \"Var 2\", var2)\r\n\r\n    m_part = VAR3_REGEX.search(name)\r\n\r\n    if VAR5_KEYWORD.search(name):\r\n        room_counter += 1\r\n        set_param(sheet, \"Var 5\", \"1\")\r\n        var3 = str(room_counter).zfill(2)\r\n\r\n    elif m_part:\r\n        set_param(sheet, \"Var 5\", \"0\")\r\n        part_num = int(m_part.group(1))\r\n        var3 = str(part_num).zfill(2)\r\n\r\n    else:\r\n        set_param(sheet, \"Var 5\", \"0\")\r\n        var3 = \"00\"\r\n\r\n    set_param(sheet, \"Var 3\", var3)\r\n    set_param(sheet, \"Var 4\", \"SHD\")\r\n    set_param(sheet, \"Rev\", \"00\")\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\nprint(\"All sheet parameters updated.\")\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "07714d728aeb4366a39d2389babb0323",
+      "Inputs": [
+        {
+          "Id": "e95db9dca0b642ca9663d5dc254326cf",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "e5943d3342b24e2ca3f9f1949eb16d36",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Connectors": [],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "2.17",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "4.0",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "2.17.0.3472",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Name": "Python Script",
+        "ShowGeometry": true,
+        "Id": "07714d728aeb4366a39d2389babb0323",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 203.0,
+        "Y": 446.0
+      }
+    ],
+    "Annotations": [],
+    "X": -68.354999999999961,
+    "Y": -88.672500000000014,
+    "Zoom": 1.1575
+  }
+}

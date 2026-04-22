@@ -1,0 +1,112 @@
+{
+  "Uuid": "87a44a83-b3aa-4037-98a7-46bbf1d060f2",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "Sheets Creator_C3_ Single",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import (\r\n    FilteredElementCollector,\r\n    ViewPlan,\r\n    FamilySymbol,\r\n    ViewSheet,\r\n    Viewport,\r\n    BuiltInCategory,\r\n    XYZ,\r\n    BuiltInParameter,\r\n    UnitUtils,\r\n    UnitTypeId\r\n)\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\noffset_left_mm   = 60.0\r\noffset_bottom_mm = 60.0\r\noffset_right_mm  = 60.0\r\noffset_top_mm    = 60.0\r\ncrop_margin_mm   = 20.0\r\nshift_mm = 60.0\r\n\r\noff_left      = UnitUtils.ConvertToInternalUnits(offset_left_mm,   UnitTypeId.Millimeters)\r\noff_bot       = UnitUtils.ConvertToInternalUnits(offset_bottom_mm, UnitTypeId.Millimeters)\r\noff_right     = UnitUtils.ConvertToInternalUnits(offset_right_mm,  UnitTypeId.Millimeters)\r\noff_top       = UnitUtils.ConvertToInternalUnits(offset_top_mm,    UnitTypeId.Millimeters)\r\ncrop_margin   = UnitUtils.ConvertToInternalUnits(crop_margin_mm,   UnitTypeId.Millimeters)\r\nshift_offset  = UnitUtils.ConvertToInternalUnits(shift_mm,         UnitTypeId.Millimeters)\r\n\r\nall_plans = (\r\n    FilteredElementCollector(doc)\r\n    .OfClass(ViewPlan)\r\n    .WhereElementIsNotElementType()\r\n    .ToElements()\r\n)\r\nplaced_ids = { vp.ViewId for vp in FilteredElementCollector(doc).OfClass(Viewport) }\r\nplan_views = [v for v in all_plans if not v.IsTemplate and v.Id not in placed_ids]\r\n\r\nif not plan_views:\r\n    OUT = []\r\n    import sys; sys.exit()\r\n\r\npart_plans   = [v for v in plan_views if \"part\" in v.Name.lower()]\r\nparent_plans = [v for v in plan_views if \"part\" not in v.Name.lower()]\r\n\r\nfiltered_parents = []\r\nfor p in parent_plans:\r\n    base_name = p.Name.strip().lower()\r\n    has_part = any(\r\n        pv.Name.lower().replace(\"part\", \"\").strip() == base_name\r\n        for pv in part_plans\r\n    )\r\n    if not has_part:\r\n        filtered_parents.append(p)\r\n\r\nplan_views = part_plans + filtered_parents\r\n\r\ntb_syms = (\r\n    FilteredElementCollector(doc)\r\n    .OfClass(FamilySymbol)\r\n    .OfCategory(BuiltInCategory.OST_TitleBlocks)\r\n    .WhereElementIsElementType()\r\n    .ToElements()\r\n)\r\n\r\nedc = [s for s in tb_syms if s.Family.Name == \"CCC_GE_Std_Titleblock_A0\"]\r\nif not edc:\r\n    raise Exception(\"Titleblock family 'UMC_GE_Std_Titleblock_A0' not found\")\r\n\r\ntb_symbol = edc[0]\r\nif not tb_symbol.IsActive:\r\n    TransactionManager.Instance.EnsureInTransaction(doc)\r\n    tb_symbol.Activate()\r\n    TransactionManager.Instance.TransactionTaskDone()\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\nsheets_out = []\r\nsheet_num   = 2000\r\n\r\nfor view in plan_views:\r\n    if not view.CropBoxActive:\r\n        view.CropBoxActive = True\r\n    cb = view.CropBox\r\n    cb.Min = XYZ(cb.Min.X + crop_margin, cb.Min.Y + crop_margin, 0)\r\n    cb.Max = XYZ(cb.Max.X - crop_margin, cb.Max.Y - crop_margin, 0)\r\n    view.CropBox = cb\r\n\r\n    sheet = ViewSheet.Create(doc, tb_symbol.Id)\r\n    sheet.get_Parameter(BuiltInParameter.SHEET_NAME).Set(view.Name)\r\n    sheet.get_Parameter(BuiltInParameter.SHEET_NUMBER).Set(f\"{sheet_num:03d}\")\r\n    sheets_out.append(sheet)\r\n\r\n    tb_inst = (\r\n        FilteredElementCollector(doc, sheet.Id)\r\n        .OfCategory(BuiltInCategory.OST_TitleBlocks)\r\n        .WhereElementIsNotElementType()\r\n        .FirstElement()\r\n    )\r\n    bb = tb_inst.get_BoundingBox(sheet)\r\n\r\n    inner_min_x = bb.Min.X + off_left\r\n    inner_min_y = bb.Min.Y + off_bot\r\n    inner_max_x = bb.Max.X - off_right\r\n    inner_max_y = bb.Max.Y - off_top\r\n\r\n    center_pt = XYZ(\r\n        (inner_min_x + inner_max_x) * 0.5,\r\n        (inner_min_y + inner_max_y) * 0.5,\r\n        0\r\n    )\r\n\r\n    shifted_pt = XYZ(\r\n        center_pt.X - shift_offset,\r\n        center_pt.Y,\r\n        center_pt.Z\r\n    )\r\n\r\n    Viewport.Create(doc, sheet.Id, view.Id, shifted_pt)\r\n    sheet_num += 1\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\nOUT = sheets_out\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "e0a04dcb410243b6876880b7cfc52211",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "cffd9501f84147f884ba7b13edce4b78",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "df06da85c3544a92b9858a38581e5e92",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Connectors": [],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "2.17",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "4.0",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "2.19.3.6394",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Id": "e0a04dcb410243b6876880b7cfc52211",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 320.0,
+        "Y": 244.0
+      }
+    ],
+    "Annotations": [],
+    "X": -117.704475,
+    "Y": -69.337406250000015,
+    "Zoom": 1.33823125
+  }
+}

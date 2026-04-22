@@ -1,0 +1,112 @@
+{
+  "Uuid": "8767edfe-ad0e-4d13-a93a-d14b53567008",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "Universal - Overkill",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "from __future__ import annotations\r\nimport clr\r\nfrom collections import defaultdict\r\nfrom typing import Dict, Tuple, List as TList\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import ElementId, FilteredElementCollector, Transaction, View\r\n\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom System.Collections.Generic import List\r\n\r\nROUND_TO = 3\r\n\r\ndef get_xyz_key(el) -> Tuple[int, float, float, float] | None:\r\n    loc = el.Location\r\n    if not loc:\r\n        return None\r\n    if hasattr(loc, \"Point\") and loc.Point:\r\n        pt = loc.Point\r\n    elif hasattr(loc, \"Curve\") and loc.Curve:\r\n        pt = loc.Curve.GetEndPoint(0)\r\n    else:\r\n        return None\r\n    r = ROUND_TO\r\n    return (\r\n        el.Category.Id.IntegerValue,\r\n        round(pt.X, r),\r\n        round(pt.Y, r),\r\n        round(pt.Z, r),\r\n    )\r\n\r\ndef remove_duplicates_in_view():\r\n    doc = DocumentManager.Instance.CurrentDBDocument\r\n    view: View = doc.ActiveView\r\n    elements = (\r\n        FilteredElementCollector(doc, view.Id)\r\n        .WhereElementIsNotElementType()\r\n        .ToElements()\r\n    )\r\n    position_map: Dict[Tuple[int, float, float, float], TList] = defaultdict(list)\r\n    for el in elements:\r\n        key = get_xyz_key(el)\r\n        if key:\r\n            position_map[key].append(el)\r\n    dupe_ids = List[ElementId]()\r\n    for group in position_map.values():\r\n        for dupe in group[1:]:\r\n            dupe_ids.Add(dupe.Id)\r\n    print(f\"Found {dupe_ids.Count} duplicate elements in view “{view.Name}”.\")\r\n    if dupe_ids.Count:\r\n        with Transaction(doc, \"Remove Duplicate Elements\") as t:\r\n            t.Start()\r\n            doc.Delete(dupe_ids)\r\n            t.Commit()\r\n        print(\"Duplicates removed.\")\r\n    else:\r\n        print(\"No duplicates found.\")\r\n\r\nremove_duplicates_in_view()\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "d004f740bab3427881b54aa95a8338c3",
+      "Inputs": [
+        {
+          "Id": "86c8fdb01f44483f833cdf8abc581ba0",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "635a3ccf7b5042418b880652d786b3c0",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Connectors": [],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "2.17",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "4.0",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "2.17.0.3472",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Name": "Python Script",
+        "ShowGeometry": true,
+        "Id": "d004f740bab3427881b54aa95a8338c3",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 288.0,
+        "Y": 354.0
+      }
+    ],
+    "Annotations": [],
+    "X": 0.0,
+    "Y": 0.0,
+    "Zoom": 1.0
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "Uuid": "0c3ae9c1-dd0e-4fd8-a9e4-3585a00aef49",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "DYN-MEP-002-TELE Parameters-00",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "# -*- coding: utf-8 -*-\r\nimport clr\r\nimport re\r\n\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import (\r\n    FilteredElementCollector,\r\n    ViewSheet,\r\n    StorageType\r\n)\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\ndef set_param(elem, name, value):\r\n    param = elem.LookupParameter(name)\r\n    if not param or param.IsReadOnly:\r\n        print(f\"Skipped '{name}' on sheet {elem.SheetNumber}\")\r\n        return\r\n    try:\r\n        if param.StorageType == StorageType.String:\r\n            param.Set(str(value))\r\n        elif param.StorageType == StorageType.Integer:\r\n            param.Set(int(value))\r\n        elif param.StorageType == StorageType.Double:\r\n            param.Set(float(value))\r\n        else:\r\n            param.Set(value)\r\n    except Exception as ex:\r\n        print(f\"Error setting '{name}'='{value}' on sheet {elem.SheetNumber}: {ex}\")\r\n\r\nVAR1_RULES = [\r\n    (\"CABLE TRAY\",            \"T6\"),\r\n    (\"SECURITY SURVEILLANCE\", \"TW\"),\r\n    (\"SECURITY SCREENING\",    \"TP\"),\r\n    (\"SEC\",                   \"TR\"),\r\n    (\"FAS\",                   \"TC\"),\r\n    (\"ICT ZONING\",            \"T1\"),\r\n    (\"ICT\",                   \"T2\"),\r\n]\r\n\r\nVAR2_PATTERNS = [\r\n    (r\"\\b(GROUND|GR|GF)\\b\",                    \"01\"),\r\n    (r\"\\b(UNDERGROUND|UNDER GROUND|UNG|UG)\\b\", \"00\"),\r\n    (r\"\\b(1ST|FIRST|FI|FF)\\b\",                 \"02\"),\r\n    (r\"\\b(SECOND|2ND)\\b\",                      \"03\"),\r\n    (r\"\\b(ROOF|RF|LANDSIDE ROOF|LANDSIDE)\\b\",  \"04\"),\r\n    (r\"\\b(TOP ROOF|TOR|TR|TOF)\\b\",             \"05\"),\r\n]\r\n\r\nVAR3_REGEX = re.compile(r'''\r\n    [\\s\"'`\\(\\)\r\n\r\n\\[\\]\r\n\r\n\\{\\}\\-_:;,.]*\r\n    (?:PART|COPY)\r\n    [\\s\"'`\\(\\)\r\n\r\n\\[\\]\r\n\r\n\\{\\}\\-_:;,.]*\r\n    0*\r\n    (\\d+)\r\n''', re.IGNORECASE | re.VERBOSE)\r\n\r\nVAR5_KEYWORD = re.compile(r\"\\b(ROOM|BUILDING|CLOSET)\\b\", re.IGNORECASE)\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\nsheets = list(\r\n    FilteredElementCollector(doc)\r\n    .OfClass(ViewSheet)\r\n    .WhereElementIsNotElementType()\r\n    .ToElements()\r\n)\r\nsheets.sort(key=lambda s: s.SheetNumber)\r\n\r\nprint(f\"Updating {len(sheets)} sheets…\")\r\n\r\nroom_counter = 0\r\n\r\nfor sheet in sheets:\r\n    name_param = sheet.LookupParameter(\"Sheet Name\")\r\n    name = (name_param.AsString() if name_param else sheet.SheetName).upper().strip()\r\n    print(f\"{sheet.SheetNumber}: '{name}'\")\r\n\r\n    set_param(sheet, \"Cons 1\", \"BG-0002-0300-CN-UMC-T\")\r\n\r\n    var1 = \"T3\"\r\n    for key, code in VAR1_RULES:\r\n        if key in name:\r\n            var1 = code\r\n            break\r\n    set_param(sheet, \"Var 1\", var1)\r\n\r\n    var2 = \"00\"\r\n    for pattern, code in VAR2_PATTERNS:\r\n        if re.search(pattern, name):\r\n            var2 = code\r\n            break\r\n    set_param(sheet, \"Var 2\", var2)\r\n\r\n    if VAR5_KEYWORD.search(name):\r\n        var5 = \"1\"\r\n        room_counter += 1\r\n        var3 = f\"{room_counter:02d}\"\r\n    else:\r\n        var5 = \"0\"\r\n        m = VAR3_REGEX.search(name)\r\n        var3 = f\"{int(m.group(1)):02d}\" if m else \"00\"\r\n\r\n    set_param(sheet, \"Var 5\", var5)\r\n    set_param(sheet, \"Var 3\", var3)\r\n\r\n    set_param(sheet, \"Var 4\", \"SHD\")\r\n    set_param(sheet, \"Rev\", \"00\")\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\nprint(\"All sheet parameters updated.\")\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "3d037f54baed4b94a62e78ac7366ebba",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "1413c8fe410e492d80f6ddfec8924092",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "edfb1a9bd2b540fb9a0132aafd2eec37",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Connectors": [],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "2.17",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "4.0",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "2.19.3.6394",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Id": "3d037f54baed4b94a62e78ac7366ebba",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 203.0,
+        "Y": 446.0
+      }
+    ],
+    "Annotations": [],
+    "X": 28.154455173206259,
+    "Y": -48.417848036087179,
+    "Zoom": 0.47494789798219228
+  }
+}

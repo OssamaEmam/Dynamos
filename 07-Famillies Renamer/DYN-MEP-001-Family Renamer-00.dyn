@@ -1,0 +1,112 @@
+{
+  "Uuid": "adfecdc9-0814-41cf-bf8f-3b1c502bd583",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "Naming Families  modifided CC-B",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\nimport re\r\n\r\nclr.AddReference('RevitServices')\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\nclr.AddReference('RevitAPI')\r\nfrom Autodesk.Revit.DB import FilteredElementCollector, Family, FamilyPlacementType\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\nf1_list = [\r\n    (\"Duct Placeholder\", \"DUPH\"),   (\"Duct Fitting\", \"DUFT\"),\r\n    (\"Duct Accessories\", \"DUAC\"),   (\"Flex Duct\", \"DUFL\"),\r\n    (\"Air Terminal\", \"AITE\"),       (\"Mechanical Equipment\", \"MEEQ\"),\r\n    (\"Pipe Placeholder\", \"PIPH\"),   (\"Pipe Fittings\", \"PIFT\"),\r\n    (\"Pipe Accessories\", \"PIAC\"),   (\"Flex Pipe\", \"PIFL\"),\r\n    (\"Plumbing Fixture\", \"PLFI\"),   (\"Sprinkler\", \"SPRI\"),\r\n    (\"Generic Model\", \"GEMO\"),      (\"Wire\", \"WIRE\"),\r\n    (\"Cable Tray Fitting\", \"CAFT\"), (\"Conduit Fittings\", \"COFT\"),\r\n    (\"Electrical Equipment\", \"EEEQ\"),(\"Lighting Fixtures\", \"LIFI\"),\r\n    (\"Electrical Fixtures\", \"EEFI\"),(\"Communication\", \"COMM\"),\r\n    (\"DATA\", \"DATA\"),               (\"Fire Alarm\", \"FIAL\"),\r\n    (\"Lighting\", \"LIGH\"),           (\"Nurse Call\", \"NUCA\"),\r\n    (\"Security Devices\", \"SECU\"),   (\"Telephone\", \"TELE\"),\r\n]\r\n\r\nremove_list = [\r\n    \"ME_\", \"AT_\", \"_Dar_\", \"Dar_\", \"_Dar\", \"_Dar1\", \"PF_\", \"PI_\",\r\n    \"PK_\", \"SK_\", \"DF_\", \"FAN_\", \"PA_\", \"M_\", \"SK_\", \"DA_\", \"VD_\",\r\n    \"FD-\", \"ME_\", \"-DAR\", \"_DAR\", \"-DAR-\", \"DAR-\",\r\n    \"-CCC\", \"_CCC\", \"_CCC_\", \"-CCC-\", \"CCC-\", \"CCC_\", \", CCC-\",\r\n    \", CCC_\", \"DMA-\", \"DMA_\", \", DMA-\", \", DMA_\",\r\n    \"F-MEQ-\", \"F-ADE-\", \"F-PAC-\", \"F-PFT-\", \"F-SPK-\",\r\n    \"P-PFX-PG\", \"P-PFX-\",\r\n    \"P-MEQ-\", \"P-PAC-\", \"P-PFT-\", \"P-PFX-\",\r\n    \"M-AIT-\", \"M-DAC\", \"M-MEQ-\",\r\n    \"E-EEQ-\", \"E-TBK-\", \"E-EFX-\", \"E-LFX-\"\r\n]\r\n\r\ndef normalize_for_match(txt):\r\n    return txt.lower().strip().rstrip('s')\r\n\r\ndef infer_f1(cat_name):\r\n    norm = normalize_for_match(cat_name)\r\n    for key, code in f1_list:\r\n        if normalize_for_match(key) in norm:\r\n            return code\r\n    return \"\"\r\n\r\ndef infer_f3_by_placement(family):\r\n    if family.FamilyPlacementType == FamilyPlacementType.WorkPlaneBased:\r\n        return \"Host\"\r\n    return \"Non Host\"\r\n\r\ndef clean_name(name):\r\n    cleaned = name\r\n    for bad in remove_list:\r\n        cleaned = re.sub(re.escape(bad), \"\", cleaned, flags=re.IGNORECASE)\r\n    cleaned = re.sub(r\"\\s{2,}\", \" \", cleaned)\r\n    return cleaned.strip(\" _-\")\r\n\r\nall_families = FilteredElementCollector(doc).OfClass(Family).ToElements()\r\n\r\nupdated_symbols   = []\r\nrenamed_families  = []\r\nrenamed_types     = []\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\nfor fam in all_families:\r\n    if fam.FamilyCategory is None:\r\n        continue\r\n\r\n    cat_name = fam.FamilyCategory.Name\r\n    f1 = infer_f1(cat_name)\r\n    f2 = clean_name(fam.Name)\r\n    f3 = infer_f3_by_placement(fam)\r\n    f4 = \"CCB\"\r\n    ft = \"{}-{}-{}-{}\".format(f1, f2, f3, f4)\r\n\r\n    for sym_id in fam.GetFamilySymbolIds():\r\n        sym = doc.GetElement(sym_id)\r\n        try:\r\n            new_name = clean_name(sym.Name)\r\n            if new_name and new_name != sym.Name:\r\n                sym.Name = new_name\r\n                renamed_types.append(sym)\r\n        except:\r\n            pass\r\n        for pname, pval in [(\"F1\", f1), (\"F2\", f2), (\"F3\", f3), (\"F4\", f4), (\"Ft\", ft)]:\r\n            try:\r\n                param = sym.LookupParameter(pname)\r\n                if param and not param.IsReadOnly:\r\n                    param.Set(pval)\r\n            except:\r\n                pass\r\n        updated_symbols.append(sym)\r\n\r\n    try:\r\n        if ft and fam.Name != ft:\r\n            fam.Name = ft\r\n            renamed_families.append(fam)\r\n    except:\r\n        pass\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\nOUT = (updated_symbols, renamed_families, renamed_types)\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "f10440b7a81541eda4d51a4cf00b4a31",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "882a2736611e4ba2aecf8abb37d3d6bd",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "9ca6b91874cc4c508861c326595070db",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Connectors": [],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "2.19",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "6.1",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "2.19.3.6394",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Id": "f10440b7a81541eda4d51a4cf00b4a31",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 287.0,
+        "Y": 325.0
+      }
+    ],
+    "Annotations": [],
+    "X": -122.78560917013306,
+    "Y": -42.555686152617795,
+    "Zoom": 1.0792537289518345
+  }
+}

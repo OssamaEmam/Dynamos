@@ -1,0 +1,112 @@
+{
+  "Uuid": "fe4e1d56-a1b0-4804-9c97-4fde7077491d",
+  "IsCustomNode": false,
+  "Description": null,
+  "Name": "Cable_Sizing",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\nimport math\r\nimport re\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import FilteredElementCollector, BuiltInCategory, StorageType, LocationCurve, LocationPoint\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\nview = doc.ActiveView\r\n\r\ndef get_length_ft(elem, pname):\r\n    p = elem.LookupParameter(pname)\r\n    if not p or not p.HasValue: return None\r\n    if p.StorageType == StorageType.Double: return p.AsDouble()\r\n    if p.StorageType == StorageType.Integer: return float(p.AsInteger())\r\n    txt = p.AsString() or p.AsValueString() or \"\"\r\n    m = re.search(r\"[\\d\\.]+\", txt)\r\n    return float(m.group())/304.8 if m else None\r\n\r\ndef set_length_ft(elem, pname, val_ft):\r\n    p = elem.LookupParameter(pname)\r\n    if not p: return False\r\n    if p.StorageType == StorageType.Double: return p.Set(val_ft)\r\n    if p.StorageType == StorageType.Integer: return p.Set(int(round(val_ft)))\r\n    mm = val_ft*304.8\r\n    return p.Set(\"{:.4f}\".format(mm))\r\n\r\ndef get_numeric(elem, pname):\r\n    p = elem.LookupParameter(pname)\r\n    if not p or not p.HasValue: return None\r\n    if p.StorageType == StorageType.Double: return p.AsDouble()\r\n    if p.StorageType == StorageType.Integer: return float(p.AsInteger())\r\n    txt = p.AsValueString() or p.AsString() or \"\"\r\n    try: return float(txt)\r\n    except: return None\r\n\r\ndef set_numeric(elem, pname, val):\r\n    p = elem.LookupParameter(pname)\r\n    if not p: return False\r\n    try:\r\n        if p.StorageType == StorageType.Double: return p.Set(float(val))\r\n        if p.StorageType == StorageType.Integer: return p.Set(int(round(val)))\r\n        return p.Set(str(val))\r\n    except: return False\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\ntrays = FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_CableTray).WhereElementIsNotElementType().ToElements()\r\ntray_map = {}\r\nfor tray in trays:\r\n    vals = []\r\n    for i in range(1,22):\r\n        v = get_length_ft(tray, \"Cable_{:02d}\".format(i))\r\n        if v is not None: vals.append(v)\r\n    if len(vals) < 2: continue\r\n    full = sum(vals)\r\n    mval = min(vals)\r\n    sv = list(vals)\r\n    sv.remove(mval)\r\n    second = sum(sv)\r\n    halves = 0.5*vals[0] + 0.5*vals[-1]\r\n    base = full + second + halves\r\n    buf_ft = base * 1.2\r\n    rounded_mm = math.ceil(buf_ft*304.8/100.0)*100.0\r\n    rounded_ft = rounded_mm/304.8\r\n    set_length_ft(tray, \"CABLE SUM\", rounded_ft)\r\n    tray_map[tray.Id.IntegerValue] = rounded_ft\r\n\r\nfittings = FilteredElementCollector(doc, view.Id).OfCategory(BuiltInCategory.OST_CableTrayFitting).WhereElementIsNotElementType().ToElements()\r\nfor fit in fittings:\r\n    lp = fit.Location\r\n    if not isinstance(lp, LocationPoint): continue\r\n    pt = lp.Point\r\n    best_d, best_val = float(\"inf\"), None\r\n    for tray in trays:\r\n        lc = tray.Location\r\n        if not isinstance(lc, LocationCurve): continue\r\n        proj = lc.Curve.Project(pt).XYZPoint\r\n        d = proj.DistanceTo(pt)\r\n        if d < best_d:\r\n            best_d, best_val = d, tray_map.get(tray.Id.IntegerValue)\r\n    if best_val is not None:\r\n        set_length_ft(fit, \"CABLE SUM\", best_val)\r\n\r\nfor tray in trays:\r\n    w = get_length_ft(tray, \"CABLE SUM\")\r\n    if w is not None: set_length_ft(tray, \"Width\", w)\r\n\r\nreducers = []\r\nfor fit in fittings:\r\n    fam = doc.GetElement(fit.GetTypeId()).FamilyName\r\n    if \"Reducer\" in fam:\r\n        h = get_length_ft(fit, \"High\")\r\n        if h is not None:\r\n            set_length_ft(fit, \"Width\", h)\r\n            reducers.append((fit, h))\r\n\r\nfor fit in fittings:\r\n    fam = doc.GetElement(fit.GetTypeId()).FamilyName\r\n    if \"Bend\" not in fam: continue\r\n    bend = get_length_ft(fit, \"CABLE SUM\") or 0.0\r\n    lp = fit.Location\r\n    if not isinstance(lp, LocationPoint): continue\r\n    pt = lp.Point\r\n    best_d, best_h = float(\"inf\"), None\r\n    for red, h in reducers:\r\n        rlp = red.Location\r\n        if isinstance(rlp, LocationPoint):\r\n            d = rlp.Point.DistanceTo(pt)\r\n            if d < best_d:\r\n                best_d, best_h = d, h\r\n    if best_h is not None:\r\n        set_length_ft(fit, \"Width\", best_h if best_h > bend else bend)\r\n\r\nfor tray in trays:\r\n    cs = get_numeric(tray, \"CABLE SUM\")\r\n    if cs is not None:\r\n        set_numeric(tray, \"Tray width\", cs)\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\nOUT = tray_map\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "8b4071d1a7f24fd397e95d20f7e8b92f",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "031aebafeda6404e8d23c0c7c179d10a",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "2086d60d13564be6b90962280932c508",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Connectors": [],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Thumbnail": null,
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "2.19",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "6.1",
+      "Data": {}
+    }
+  ],
+  "Author": "None provided",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "2.19.3.6394",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Id": "8b4071d1a7f24fd397e95d20f7e8b92f",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 203.0,
+        "Y": 257.0
+      }
+    ],
+    "Annotations": [],
+    "X": -32.780587124231658,
+    "Y": 165.70351120066647,
+    "Zoom": 0.82770257044119022
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "Uuid": "8637370f-d342-469c-8a65-dfd64067351e",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "view centrailzer - Floor",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import (\r\n    FilteredElementCollector,\r\n    Viewport,\r\n    BuiltInCategory,\r\n    XYZ,\r\n    UnitUtils,\r\n    UnitTypeId,\r\n    ViewType\r\n)\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\n# === CONFIGURATION ===\r\noffset_left_mm   = 60.0\r\noffset_bottom_mm = 60.0\r\noffset_right_mm  = 60.0\r\noffset_top_mm    = 80\r\nshift_mm         = 0.0  # set to nonzero if you want to shift horizontally\r\n\r\n# Convert to internal units\r\noff_left     = UnitUtils.ConvertToInternalUnits(offset_left_mm,   UnitTypeId.Millimeters)\r\noff_bot      = UnitUtils.ConvertToInternalUnits(offset_bottom_mm, UnitTypeId.Millimeters)\r\noff_right    = UnitUtils.ConvertToInternalUnits(offset_right_mm,  UnitTypeId.Millimeters)\r\noff_top      = UnitUtils.ConvertToInternalUnits(offset_top_mm,    UnitTypeId.Millimeters)\r\nshift_offset = UnitUtils.ConvertToInternalUnits(shift_mm,         UnitTypeId.Millimeters)\r\n\r\n# === COLLECT ALL VIEWPORTS ON SHEETS ===\r\nall_viewports = FilteredElementCollector(doc).OfClass(Viewport).ToElements()\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\nfor vp in all_viewports:\r\n    # Get the view element behind the viewport\r\n    view = doc.GetElement(vp.ViewId)\r\n    # Skip anything that is not a floor plan\r\n    if view.ViewType != ViewType.FloorPlan:\r\n        continue\r\n\r\n    sheet = doc.GetElement(vp.SheetId)\r\n    if not sheet:\r\n        continue\r\n\r\n    # Get title block instance on this sheet\r\n    tb_inst = (\r\n        FilteredElementCollector(doc, sheet.Id)\r\n        .OfCategory(BuiltInCategory.OST_TitleBlocks)\r\n        .WhereElementIsNotElementType()\r\n        .FirstElement()\r\n    )\r\n    if not tb_inst:\r\n        continue\r\n\r\n    # Get title block bounding box relative to sheet\r\n    bb = tb_inst.get_BoundingBox(sheet)\r\n\r\n    # Calculate inner boundaries\r\n    inner_min_x = bb.Min.X + off_left\r\n    inner_min_y = bb.Min.Y + off_bot\r\n    inner_max_x = bb.Max.X - off_right\r\n    inner_max_y = bb.Max.Y - off_top\r\n\r\n    # Calculate center point\r\n    center_pt = XYZ(\r\n        (inner_min_x + inner_max_x) * 0.5,\r\n        (inner_min_y + inner_max_y) * 0.5,\r\n        0\r\n    )\r\n\r\n    # Apply optional horizontal shift\r\n    shifted_pt = XYZ(center_pt.X - shift_offset, center_pt.Y, center_pt.Z)\r\n\r\n    # Move viewport to new location\r\n    vp.SetBoxCenter(shifted_pt)\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n\r\nOUT = [vp for vp in all_viewports if doc.GetElement(vp.ViewId).ViewType == ViewType.FloorPlan]\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "8d201afa425b4700aa6fd41edcb133d3",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "502d89931da7463a8dfc8dc42d1c70e3",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "1d928bc97df240daab73a97bd7246ac0",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Connectors": [],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "2.17",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "4.0",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "2.19.3.6394",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Id": "8d201afa425b4700aa6fd41edcb133d3",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": 244.0,
+        "Y": 457.0
+      }
+    ],
+    "Annotations": [],
+    "X": -96.645975000000021,
+    "Y": -295.45413125000005,
+    "Zoom": 1.33823125
+  }
+}

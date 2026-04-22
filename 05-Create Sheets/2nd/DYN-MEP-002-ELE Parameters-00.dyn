@@ -1,0 +1,112 @@
+{
+  "Uuid": "ef24e2cc-52d2-4371-9f14-0e51dd769d45",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "ELE Parameters",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "# -*- coding: utf-8 -*-\r\nimport clr\r\nimport re\r\n\r\nclr.AddReference(\"RevitServices\")\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\nclr.AddReference(\"RevitAPI\")\r\nfrom Autodesk.Revit.DB import (\r\n    FilteredElementCollector,\r\n    ViewSheet,\r\n    StorageType\r\n)\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\ndef set_param(elem, name, value):\r\n    param = elem.LookupParameter(name)\r\n    if not param or param.IsReadOnly:\r\n        return\r\n    try:\r\n        if param.StorageType == StorageType.String:\r\n            param.Set(str(value))\r\n        elif param.StorageType == StorageType.Integer:\r\n            param.Set(int(value))\r\n        elif param.StorageType == StorageType.Double:\r\n            param.Set(float(value))\r\n        else:\r\n            param.Set(value)\r\n    except:\r\n        pass\r\n\r\nVAR1_RULES = [\r\n    (\"LTG\",  \"EL\"),\r\n    (\"PWR\",  \"EP\"),\r\n    (\"ROT\",  \"ER\"),\r\n]\r\n\r\nVAR2_PATTERNS = [\r\n    (r\"\\b(GROUND|GR|GF)\\b\",                      \"01\"),\r\n    (r\"\\b(UNDERGROUND|UNDER\\s?GROUND|UNG|UG)\\b\", \"00\"),\r\n    (r\"\\b(1ST|FIRST|FI|FF)\\b\",                   \"02\"),\r\n    (r\"\\b(SECOND|2ND)\\b\",                        \"03\"),\r\n    (r\"\\b(ROOF|RF|LANDSIDE ROOF|LANDSIDE)\\b\",    \"04\"),\r\n    (r\"\\b(TOP ROOF|TOR|TR|TOF)\\b\",               \"05\"),\r\n]\r\n\r\nVAR3_REGEX = re.compile(r'''\r\n    [\\s\"'`\\(\\)\r\n\r\n\\[\\]\r\n\r\n\\{\\}\\-_:;,.]*\r\n    (?:PART|COPY)\r\n    [\\s\"'`\\(\\)\r\n\r\n\\[\\]\r\n\r\n\\{\\}\\-_:;,.]*\r\n    0*\r\n    (\\d+)\r\n''', re.IGNORECASE | re.VERBOSE)\r\n\r\nVAR5_KEYWORD = re.compile(r\"\\b(ROOM|BUILDING|CLOSET)\\b\", re.IGNORECASE)\r\n\r\nroom_counter = 1\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\nsheets = (\r\n    FilteredElementCollector(doc)\r\n    .OfClass(ViewSheet)\r\n    .WhereElementIsNotElementType()\r\n    .ToElements()\r\n)\r\n\r\nfor sheet in sheets:\r\n    name_param = sheet.LookupParameter(\"Sheet Name\")\r\n    name = (\r\n        (name_param.AsString() if name_param else sheet.SheetName or \"\")\r\n        .upper()\r\n        .strip()\r\n    )\r\n\r\n    set_param(sheet, \"Cons 1\", \"BG-0002-0300-CN-UMC-E\")\r\n\r\n    var1 = \"T3\"\r\n    for key, code in VAR1_RULES:\r\n        if key in name:\r\n            var1 = code\r\n            break\r\n    set_param(sheet, \"Var 1\", var1)\r\n\r\n    var2 = \"00\"\r\n    for pattern, code in VAR2_PATTERNS:\r\n        if re.search(pattern, name):\r\n            var2 = code\r\n            break\r\n    set_param(sheet, \"Var 2\", var2)\r\n\r\n    if VAR5_KEYWORD.search(name):\r\n        var5 = \"1\"\r\n        var3 = f\"{room_counter:02d}\"\r\n        room_counter += 1\r\n    else:\r\n        var5 = \"0\"\r\n        m = VAR3_REGEX.search(name)\r\n        var3 = f\"{int(m.group(1)):02d}\" if m else \"00\"\r\n\r\n    set_param(sheet, \"Var 3\", var3)\r\n    set_param(sheet, \"Var 5\", var5)\r\n\r\n    set_param(sheet, \"Var 4\", \"SHD\")\r\n    set_param(sheet, \"Rev\", \"00\")\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "d66940350c274936b66c1a4724120179",
+      "Inputs": [
+        {
+          "Id": "ac72e1f3a1324cd48c6fada902c61759",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "f0a71640893e48128a146038d459de2d",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Connectors": [],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "2.17",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "4.0",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "2.17.0.3472",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Name": "Python Script",
+        "ShowGeometry": true,
+        "Id": "d66940350c274936b66c1a4724120179",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 203.0,
+        "Y": 446.0
+      }
+    ],
+    "Annotations": [],
+    "X": 70.752361945046772,
+    "Y": -142.64464103079234,
+    "Zoom": 0.67900743610005776
+  }
+}

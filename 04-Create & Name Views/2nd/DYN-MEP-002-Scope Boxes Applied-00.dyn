@@ -1,0 +1,112 @@
+{
+  "Uuid": "31652bba-ebe1-47a9-af24-19b7e564b197",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "Scope Boxes Applied",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "NodeType": "PythonScriptNode",
+      "Code": "import clr\r\nimport re\r\n\r\nclr.AddReference('RevitAPI')\r\nclr.AddReference('RevitServices')\r\n\r\nfrom Autodesk.Revit.DB import (\r\n    FilteredElementCollector,\r\n    BuiltInCategory,\r\n    View\r\n)\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\n\r\nscope_boxes = (\r\n    FilteredElementCollector(doc)\r\n    .OfCategory(BuiltInCategory.OST_VolumeOfInterest)\r\n    .WhereElementIsNotElementType()\r\n    .ToElements()\r\n)\r\n\r\nscope_map = { sb.Name.strip(): sb.Id for sb in scope_boxes }\r\n\r\nviews = (\r\n    FilteredElementCollector(doc)\r\n    .OfClass(View)\r\n    .WhereElementIsNotElementType()\r\n    .ToElements()\r\n)\r\n\r\nTransactionManager.Instance.EnsureInTransaction(doc)\r\n\r\nfor v in views:\r\n    m = re.search(r'Part\\s+(\\d+)', v.Name, re.IGNORECASE)\r\n    if not m:\r\n        continue\r\n\r\n    part_suffix = m.group(1).zfill(2)\r\n\r\n    for name, sb_id in scope_map.items():\r\n        if name.endswith(part_suffix):\r\n            param = v.LookupParameter(\"Scope Box\")\r\n            if param and not param.IsReadOnly:\r\n                param.Set(sb_id)\r\n            break\r\n\r\nTransactionManager.Instance.TransactionTaskDone()\r\n",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "ad35ee2935c449b9a00b9c5daad6392f",
+      "Inputs": [
+        {
+          "Id": "7e6005f205754513ac40e49e25f49a45",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "bbed2f77d2ad4a3e9883504434a099d8",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Connectors": [],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "2.17",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "4.0",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "2.17.0.3472",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Name": "Python Script",
+        "ShowGeometry": true,
+        "Id": "ad35ee2935c449b9a00b9c5daad6392f",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "X": 244.0,
+        "Y": 457.0
+      }
+    ],
+    "Annotations": [],
+    "X": -96.645975000000021,
+    "Y": -295.45413125000005,
+    "Zoom": 1.33823125
+  }
+}

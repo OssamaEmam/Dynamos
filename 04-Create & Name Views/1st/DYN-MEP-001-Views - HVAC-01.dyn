@@ -1,0 +1,112 @@
+{
+  "Uuid": "2a3cce48-be5d-4fcc-8f07-eb4ca6ff8683",
+  "IsCustomNode": false,
+  "Description": "",
+  "Name": "HVAC - Views - For Name Level ",
+  "ElementResolver": {
+    "ResolutionMap": {}
+  },
+  "Inputs": [],
+  "Outputs": [],
+  "Nodes": [
+    {
+      "ConcreteType": "PythonNodeModels.PythonNode, PythonNodeModels",
+      "Code": "import clr\r\n\r\nclr.AddReference('RevitAPI')\r\nfrom Autodesk.Revit.DB import (\r\n    FilteredElementCollector,\r\n    ViewPlan,\r\n    ViewType,\r\n    ViewFamilyType,\r\n    ViewFamily,\r\n    ViewDuplicateOption,\r\n    Level,\r\n    BuiltInCategory\r\n)\r\n\r\nclr.AddReference('RevitServices')\r\nfrom RevitServices.Persistence import DocumentManager\r\nfrom RevitServices.Transactions import TransactionManager\r\n\r\ndoc = DocumentManager.Instance.CurrentDBDocument\r\ndisciplines = [\"MMX\"]  # Add more disciplines if needed\r\n\r\n\r\ndef clean_level_name(name):\r\n    \"\"\"Use level name as-is (no conversion), just remove duplicate spaces.\"\"\"\r\n    return \" \".join(name.split())\r\n\r\n\r\ndef get_floorplan_vft(document):\r\n    for vft in FilteredElementCollector(document).OfClass(ViewFamilyType):\r\n        if vft.ViewFamily == ViewFamily.FloorPlan:\r\n            return vft\r\n    raise Exception(\"No FloorPlan ViewFamilyType found.\")\r\n\r\n\r\ndef get_or_create_base_plan(document, level, plan_vft, cache):\r\n    \"\"\"Reuse existing base plan for that level if found; otherwise create one.\"\"\"\r\n    if level.Id in cache:\r\n        return cache[level.Id]\r\n    plan = ViewPlan.Create(document, plan_vft.Id, level.Id)\r\n    cache[level.Id] = plan\r\n    return plan\r\n\r\n\r\ndef ensure_unique_name(base_name, existing_names):\r\n    \"\"\"Make sure view name is unique.\"\"\"\r\n    base_name = base_name.replace(\"TOR\", \"TR\")\r\n    if base_name not in existing_names:\r\n        existing_names.add(base_name)\r\n        return base_name\r\n\r\n    for i in range(1, 1001):\r\n        suffix = f\" Copy {i:02d}\"\r\n        new_name = base_name + suffix\r\n        if new_name not in existing_names:\r\n            existing_names.add(new_name)\r\n            return new_name\r\n\r\n    raise Exception(f\"Could not generate a unique name for '{base_name}'\")\r\n\r\n\r\ndef main(document):\r\n    levels = list(FilteredElementCollector(document).OfClass(Level).ToElements())\r\n    print(\"Available levels in project:\", [lvl.Name for lvl in levels])\r\n\r\n    # Collect scope boxes FIRST (so we can decide whether to create UG or not)\r\n    scope_boxes = list(\r\n        FilteredElementCollector(document)\r\n        .OfCategory(BuiltInCategory.OST_VolumeOfInterest)\r\n        .WhereElementIsNotElementType()\r\n        .ToElements()\r\n    )\r\n\r\n    print(f\"Found {len(scope_boxes)} scope boxes\")\r\n\r\n    TransactionManager.Instance.EnsureInTransaction(document)\r\n\r\n    # Find GF level or fallback (only for UG creation case)\r\n    gf_level = next((lvl for lvl in levels if \"GF\" in lvl.Name.upper() or \"GROUND\" in lvl.Name.upper()), None)\r\n    if not gf_level and levels:\r\n        gf_level = levels[0]\r\n\r\n    # ✅ Only create UG level if scope boxes exist\r\n    if scope_boxes:\r\n        ug_exists = next((lvl for lvl in levels if \"00-UG\" == lvl.Name.upper() or \"UG\" in lvl.Name.upper()), None)\r\n        if not ug_exists:\r\n            if not gf_level:\r\n                TransactionManager.Instance.TransactionTaskDone()\r\n                raise Exception(\"No levels found to base UG creation on!\")\r\n\r\n            print(\"Creating 00-UG level because scope boxes exist...\")\r\n            mm_to_ft = 0.00328084\r\n            delta_ft = -5000 * mm_to_ft\r\n            new_elev = gf_level.Elevation + delta_ft\r\n            ug_level = Level.Create(document, new_elev)\r\n            ug_level.Name = \"00-UG\"\r\n            levels.append(ug_level)\r\n            print(\"00-UG level created successfully\")\r\n    else:\r\n        print(\"No scope boxes found -> UG level will NOT be created.\")\r\n\r\n    plan_vft = get_floorplan_vft(document)\r\n\r\n    existing_views = list(\r\n        FilteredElementCollector(document)\r\n        .OfClass(ViewPlan)\r\n        .WhereElementIsNotElementType()\r\n        .ToElements()\r\n    )\r\n\r\n    name_cache = {v.Name for v in existing_views}\r\n\r\n    base_map = {\r\n        v.GenLevel.Id: v\r\n        for v in existing_views\r\n        if v.ViewType == ViewType.FloorPlan and not v.IsTemplate\r\n    }\r\n\r\n    print(f\"Processing {len(levels)} levels\")\r\n\r\n    new_views = []\r\n\r\n    for lvl in levels:\r\n        lvl_name = clean_level_name(lvl.Name)\r\n        print(f\"Processing level: {lvl.Name} -> {lvl_name}\")\r\n\r\n        base = get_or_create_base_plan(document, lvl, plan_vft, base_map)\r\n\r\n        for disc in disciplines:\r\n            # -----------------------\r\n            # General Floor Plan - Duct\r\n            # -----------------------\r\n            name_duct_general = f\"{disc} - {lvl_name} - General Floor Plan - Duct\"\r\n            duct_general_id = base.Duplicate(ViewDuplicateOption.Duplicate)\r\n            duct_general = document.GetElement(duct_general_id)\r\n            duct_general.Name = ensure_unique_name(name_duct_general, name_cache)\r\n            new_views.append(duct_general)\r\n\r\n            # -----------------------\r\n            # Partial Floor Plan - Duct\r\n            # -----------------------\r\n            name_duct_partial = f\"{disc} - {lvl_name} - Partial Floor Plan - Duct\"\r\n            duct_partial_id = duct_general.Duplicate(ViewDuplicateOption.Duplicate)\r\n            duct_partial = document.GetElement(duct_partial_id)\r\n            duct_partial.Name = ensure_unique_name(name_duct_partial, name_cache)\r\n            new_views.append(duct_partial)\r\n\r\n            # -----------------------\r\n            # Dependent views from Partial (ONLY if scope boxes exist)\r\n            # -----------------------\r\n            if scope_boxes:\r\n                for idx, sb in enumerate(scope_boxes, start=1):\r\n                    name_duct_part = f\"{disc} - {lvl_name} - Duct Part {idx:02d}\"\r\n                    duct_part_id = duct_partial.Duplicate(ViewDuplicateOption.AsDependent)\r\n                    duct_part = document.GetElement(duct_part_id)\r\n                    duct_part.CropBoxActive = True\r\n                    duct_part.CropBoxVisible = True\r\n                    duct_part.ScopeBox = sb.Id\r\n                    duct_part.Name = ensure_unique_name(name_duct_part, name_cache)\r\n                    new_views.append(duct_part)\r\n\r\n            # -----------------------\r\n            # General Floor Plan - Pipe\r\n            # -----------------------\r\n            name_pipe_general = f\"{disc} - {lvl_name} - General Floor Plan - Pipe\"\r\n            pipe_general_id = base.Duplicate(ViewDuplicateOption.Duplicate)\r\n            pipe_general = document.GetElement(pipe_general_id)\r\n            pipe_general.Name = ensure_unique_name(name_pipe_general, name_cache)\r\n            new_views.append(pipe_general)\r\n\r\n            # -----------------------\r\n            # Partial Floor Plan - Pipe\r\n            # -----------------------\r\n            name_pipe_partial = f\"{disc} - {lvl_name} - Partial Floor Plan - Pipe\"\r\n            pipe_partial_id = pipe_general.Duplicate(ViewDuplicateOption.Duplicate)\r\n            pipe_partial = document.GetElement(pipe_partial_id)\r\n            pipe_partial.Name = ensure_unique_name(name_pipe_partial, name_cache)\r\n            new_views.append(pipe_partial)\r\n\r\n            # -----------------------\r\n            # Dependent views from Partial (ONLY if scope boxes exist)\r\n            # -----------------------\r\n            if scope_boxes:\r\n                for idx, sb in enumerate(scope_boxes, start=1):\r\n                    name_pipe_part = f\"{disc} - {lvl_name} - Pipe Part {idx:02d}\"\r\n                    pipe_part_id = pipe_partial.Duplicate(ViewDuplicateOption.AsDependent)\r\n                    pipe_part = document.GetElement(pipe_part_id)\r\n                    pipe_part.CropBoxActive = True\r\n                    pipe_part.CropBoxVisible = True\r\n                    pipe_part.ScopeBox = sb.Id\r\n                    pipe_part.Name = ensure_unique_name(name_pipe_part, name_cache)\r\n                    new_views.append(pipe_part)\r\n\r\n    TransactionManager.Instance.TransactionTaskDone()\r\n    print(f\"Successfully created {len(new_views)} new views\")\r\n    return new_views\r\n\r\n\r\nOUT = main(doc)",
+      "Engine": "CPython3",
+      "EngineName": "CPython3",
+      "VariableInputPorts": true,
+      "Id": "2334ea2bd2c2483cb8b7e341d3c3a5e7",
+      "NodeType": "PythonScriptNode",
+      "Inputs": [
+        {
+          "Id": "da4f9798c4874940a32070885761fe5a",
+          "Name": "IN[0]",
+          "Description": "Input #0",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Outputs": [
+        {
+          "Id": "6d5aa02eb01a4d7aaf73a7375825e63f",
+          "Name": "OUT",
+          "Description": "Result of the python script",
+          "UsingDefaultValue": false,
+          "Level": 2,
+          "UseLevels": false,
+          "KeepListStructure": false
+        }
+      ],
+      "Replication": "Disabled",
+      "Description": "Runs an embedded Python script."
+    }
+  ],
+  "Connectors": [],
+  "Dependencies": [],
+  "NodeLibraryDependencies": [],
+  "Thumbnail": "",
+  "GraphDocumentationURL": null,
+  "ExtensionWorkspaceData": [
+    {
+      "ExtensionGuid": "28992e1d-abb9-417f-8b1b-05e053bee670",
+      "Name": "Properties",
+      "Version": "2.17",
+      "Data": {}
+    },
+    {
+      "ExtensionGuid": "DFBD9CC0-DB40-457A-939E-8C8555555A9D",
+      "Name": "Generative Design",
+      "Version": "4.0",
+      "Data": {}
+    }
+  ],
+  "Author": "",
+  "Linting": {
+    "activeLinter": "None",
+    "activeLinterId": "7b75fb44-43fd-4631-a878-29f4d5d8399a",
+    "warningCount": 0,
+    "errorCount": 0
+  },
+  "Bindings": [],
+  "View": {
+    "Dynamo": {
+      "ScaleFactor": 1.0,
+      "HasRunWithoutCrash": true,
+      "IsVisibleInDynamoLibrary": true,
+      "Version": "2.19.3.6394",
+      "RunType": "Manual",
+      "RunPeriod": "1000"
+    },
+    "Camera": {
+      "Name": "_Background Preview",
+      "EyeX": -17.0,
+      "EyeY": 24.0,
+      "EyeZ": 50.0,
+      "LookX": 12.0,
+      "LookY": -13.0,
+      "LookZ": -58.0,
+      "UpX": 0.0,
+      "UpY": 1.0,
+      "UpZ": 0.0
+    },
+    "ConnectorPins": [],
+    "NodeViews": [
+      {
+        "Id": "2334ea2bd2c2483cb8b7e341d3c3a5e7",
+        "Name": "Python Script",
+        "IsSetAsInput": false,
+        "IsSetAsOutput": false,
+        "Excluded": false,
+        "ShowGeometry": true,
+        "X": -3254.0318000696698,
+        "Y": 5388.1603830203012
+      }
+    ],
+    "Annotations": [],
+    "X": 4025.7317210983961,
+    "Y": -6228.00112063766,
+    "Zoom": 1.2131613945739381
+  }
+}
